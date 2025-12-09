@@ -1,0 +1,21 @@
+# Build artifacts
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.order
+*.symvers
+modules.order
+Module.symvers
+.*.cmd
+*.dtbo
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+
+# Compiled Device Tree
+*.dts.preprocessed

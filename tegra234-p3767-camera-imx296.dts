@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Device tree overlay for IMX296 camera on Jetson Orin Nano Super
+ *
+ * Copyright (c) 2024
+ *
+ * This overlay configures the IMX296 global shutter camera for use with
+ * the Jetson Orin Nano Super Developer Kit.
+ *
+ * Supports: Innomaker CAM-MIPI296RAW and similar IMX296-based cameras
+ * Target: NVIDIA Jetson Orin Nano Super (JetPack 6.x / L4T R36.4)
+ *
+ * Camera should be connected to CAM0 (J13 connector)
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	overlay-name = "Camera IMX296";
+	jetson-header-name = "Jetson 24pin CSI Connector";
+	compatible = "nvidia,p3768-0000+p3767-0000", "nvidia,p3768-0000+p3767-0001",
+		     "nvidia,p3768-0000+p3767-0003", "nvidia,p3768-0000+p3767-0004",
+		     "nvidia,p3768-0000+p3767-0005", "nvidia,p3768-0000+p3767-0000-super",
+		     "nvidia,p3768-0000+p3767-0001-super", "nvidia,p3768-0000+p3767-0003-super",
+		     "nvidia,p3768-0000+p3767-0004-super", "nvidia,p3768-0000+p3767-0005-super";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			tegra-capture-vi {
+				num-channels = <1>;
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					port@0 {
+						reg = <0>;
+						imx296_vi_in0: endpoint {
+							port-index = <1>;
+							bus-width = <1>;
+							remote-endpoint = <&imx296_csi_out0>;
+						};
+					};
+				};
+			};
+
+			tegra-camera-platform {
+				compatible = "nvidia, tegra-camera-platform";
+				num_csi_lanes = <1>;
+				max_lane_speed = <1500000>;
+				min_bits_per_pixel = <10>;
+				vi_peak_byte_per_pixel = <2>;
+				vi_bw_margin_pct = <25>;
+				max_pixel_rate = <160000000>;
+				isp_peak_byte_per_pixel = <5>;
+				isp_bw_margin_pct = <25>;
+
+				modules {
+					module0 {
+						badge = "imx296_rear_001";
+						position = "rear";
+						orientation = "1";
+						drivernode0 {
+							pcl_id = "v4l2_sensor";
+							sysfs-device-tree = "/sys/firmware/devicetree/base/bus@0/i2c@3180000/imx296_a@1a";
+						};
+					};
+				};
+			};
+
+			bus@0 {
+				host1x@13e00000 {
+					nvcsi@15a00000 {
+						num-channels = <1>;
+						#address-cells = <1>;
+						#size-cells = <0>;
+						channel@0 {
+							reg = <0>;
+							ports {
+								#address-cells = <1>;
+								#size-cells = <0>;
+								port@0 {
+									reg = <0>;
+									imx296_csi_in0: endpoint@0 {
+										port-index = <1>;
+										bus-width = <1>;
+										remote-endpoint = <&imx296_out0>;
+									};
+								};
+								port@1 {
+									reg = <1>;
+									imx296_csi_out0: endpoint@1 {
+										remote-endpoint = <&imx296_vi_in0>;
+									};
+								};
+							};
+						};
+					};
+				};
+
+				i2c@3180000 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					imx296_a@1a {
+						compatible = "sony,imx296";
+						reg = <0x1a>;
+
+						devnode = "video0";
+						physical_w = "4.968";
+						physical_h = "3.726";
+						sensor_model = "imx296";
+
+						use_sensor_mode_id = "true";
+
+						/* Clock config - camera has 54MHz crystal */
+						mclk = "extperiph1";
+						clock-names = "extperiph1", "pllp_grtba";
+						clocks = <&bpmp 36>, <&bpmp 4>;
+						clock-frequency = <54000000>;
+
+						reset-gpios = <&gpio 154 0>;
+
+						mode0 {
+							mclk_khz = "54000";
+							num_lanes = "1";
+							tegra_sinterface = "serial_b";
+							phy_mode = "DPHY";
+							discontinuous_clk = "yes";
+							dpcm_enable = "false";
+							cil_settletime = "0";
+							lane_polarity = "6";
+
+							active_w = "1456";
+							active_h = "1088";
+							mode_type = "bayer";
+							pixel_phase = "gbrg";
+							csi_pixel_bit_depth = "10";
+							dynamic_pixel_bit_depth = "10";
+
+							readout_orientation = "0";
+							line_length = "1100";
+							inherent_gain = "1";
+							pix_clk_hz = "118800000";
+
+							gain_factor = "1";
+							min_gain_val = "0";
+							max_gain_val = "480";
+							step_gain_val = "1";
+							default_gain = "0";
+							min_hdr_ratio = "1";
+							max_hdr_ratio = "1";
+							framerate_factor = "1000000";
+							min_framerate = "1000000";
+							max_framerate = "60000000";
+							default_framerate = "30000000";
+							step_framerate = "1";
+							exposure_factor = "1000000";
+							min_exp_time = "30";
+							max_exp_time = "660000";
+							step_exp_time = "1";
+							default_exp_time = "16667";
+
+							embedded_metadata_height = "2";
+						};
+
+						ports {
+							#address-cells = <1>;
+							#size-cells = <0>;
+							port@0 {
+								reg = <0>;
+								imx296_out0: endpoint {
+									port-index = <1>;
+									bus-width = <1>;
+									remote-endpoint = <&imx296_csi_in0>;
+								};
+							};
+						};
+					};
+				};
+			};
+		};
+	};
+};
