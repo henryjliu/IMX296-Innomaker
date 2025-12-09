@@ -113,23 +113,28 @@
 
 						use_sensor_mode_id = "true";
 
-						/* Clock config - camera has 54MHz crystal */
+						/*
+						 * Use Jetson MCLK at 37.125MHz (closest to pllp_out0/11 = 37.09MHz)
+						 * IMX296 supports 37.125MHz input clock
+						 */
 						mclk = "extperiph1";
-						clock-names = "extperiph1", "pllp_grtba";
-						clocks = <&bpmp 36>, <&bpmp 4>;
-						clock-frequency = <54000000>;
+						clock-names = "extperiph1";
+						clocks = <&bpmp 36>;
+						clock-frequency = <37125000>;
+						assigned-clocks = <&bpmp 36>;
+						assigned-clock-rates = <37125000>;
 
 						reset-gpios = <&gpio 154 0>;
 
 						mode0 {
-							mclk_khz = "54000";
+							mclk_khz = "37125";
 							num_lanes = "1";
 							tegra_sinterface = "serial_b";
 							phy_mode = "DPHY";
 							discontinuous_clk = "yes";
 							dpcm_enable = "false";
 							cil_settletime = "0";
-							lane_polarity = "6";
+							lane_polarity = "0";
 
 							active_w = "1456";
 							active_h = "1088";

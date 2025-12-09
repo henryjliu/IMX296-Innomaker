@@ -225,9 +225,12 @@ static int imx296_power_on(struct camera_common_data *s_data)
 		return err;
 	}
 
-	err = camera_common_mclk_enable(s_data);
-	if (err) {
-		dev_dbg(dev, "%s: mclk not available (using onboard crystal)\n", __func__);
+	if (pw->mclk) {
+		err = camera_common_mclk_enable(s_data);
+		if (err)
+			dev_dbg(dev, "%s: mclk enable failed\n", __func__);
+	} else {
+		dev_dbg(dev, "%s: no mclk, using onboard crystal\n", __func__);
 	}
 
 	if (gpio_is_valid(pw->reset_gpio)) {
@@ -305,7 +308,8 @@ static int imx296_power_off(struct camera_common_data *s_data)
 	if (pw->avdd)
 		regulator_disable(pw->avdd);
 
-	camera_common_mclk_disable(s_data);
+	if (pw->mclk)
+		camera_common_mclk_disable(s_data);
 
 	pw->state = SWITCH_OFF;
 	return 0;
@@ -326,14 +330,13 @@ static int imx296_power_get(struct tegracam_device *tc_dev)
 		return -EFAULT;
 	}
 
+	/* MCLK is optional - camera may have onboard crystal */
 	mclk_name = pdata->mclk_name ? pdata->mclk_name : "cam_mclk1";
 	pw->mclk = devm_clk_get(dev, mclk_name);
 	if (IS_ERR(pw->mclk)) {
-		dev_err(dev, "unable to get clock %s\n", mclk_name);
-		return PTR_ERR(pw->mclk);
-	}
-
-	if (pdata->parentclk_name) {
+		dev_info(dev, "mclk not available, camera using onboard crystal\n");
+		pw->mclk = NULL;
+	} else if (pdata->parentclk_name) {
 		parent = devm_clk_get(dev, pdata->parentclk_name);
 		if (!IS_ERR(parent))
 			clk_set_parent(pw->mclk, parent);
@@ -658,26 +661,31 @@ done:
 static int imx296_board_setup(struct imx296 *priv)
 {
 	struct camera_common_data *s_data = priv->s_data;
+	struct camera_common_power_rail *pw = s_data->power;
 	struct device *dev = s_data->dev;
 	int err;
 
 	dev_dbg(dev, "%s\n", __func__);
 
-	err = camera_common_mclk_enable(s_data);
-	if (err)
-		dev_dbg(dev, "mclk not available, using onboard crystal\n");
+	if (pw->mclk) {
+		err = camera_common_mclk_enable(s_data);
+		if (err)
+			dev_dbg(dev, "mclk enable failed\n");
+	}
 
 	err = imx296_power_on(s_data);
 	if (err) {
 		dev_err(dev, "failed to power on: %d\n", err);
-		camera_common_mclk_disable(s_data);
+		if (pw->mclk)
+			camera_common_mclk_disable(s_data);
 		return err;
 	}
 
 	err = imx296_identify_sensor(priv);
 
 	imx296_power_off(s_data);
-	camera_common_mclk_disable(s_data);
+	if (pw->mclk)
+		camera_common_mclk_disable(s_data);
 	return err;
 }
 
