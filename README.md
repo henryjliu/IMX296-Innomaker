@@ -64,53 +64,189 @@ When attempting to capture video with nvarguscamerasrc or v4l2-ctl, the stream f
 | Output Format  | RAW10 Bayer              |
 | I2C Address    | 0x1a                     |
 
-## Building
+## Quick Start
 
-### Prerequisites
+### 1. Install Dependencies
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential bc libssl-dev nvidia-l4t-kernel-headers device-tree-compiler
+sudo apt install -y build-essential bc libssl-dev device-tree-compiler
+
+# Install kernel headers (required for module compilation)
+sudo apt install -y nvidia-l4t-kernel-headers
+
+# Verify NVIDIA out-of-tree modules are present
+ls /usr/src/nvidia/nvidia-oot/include/media/
+# Should show: camera_common.h, tegracam_core.h, etc.
 ```
 
-### Build
+### 2. Clone and Build
 
 ```bash
+git clone https://github.com/henryjliu/IMX296-Innomaker.git
+cd IMX296-Innomaker
+
+# Build kernel module and device tree overlay
 make all
 ```
 
-### Install
+**Expected output:**
+```
+make -C /lib/modules/5.15.148-tegra/build M=/home/user/IMX296-Innomaker ...
+  CC [M]  /home/user/IMX296-Innomaker/imx296.o
+  ...
+  LD [M]  /home/user/IMX296-Innomaker/imx296.ko
+dtc -@ -I dts -O dtb -o tegra234-p3767-camera-imx296.dtbo ...
+```
+
+### 3. Install
 
 ```bash
+# Install kernel module
 sudo make install
+
+# Or manually:
+sudo cp imx296.ko /lib/modules/$(uname -r)/extra/
+sudo depmod -a
+sudo cp tegra234-p3767-camera-imx296.dtbo /boot/
 ```
 
-Add to `/boot/extlinux/extlinux.conf`:
+### 4. Enable Device Tree Overlay
+
+Edit `/boot/extlinux/extlinux.conf` and add the OVERLAYS line:
+
 ```
-OVERLAYS /boot/tegra234-p3767-camera-imx296.dtbo
+LABEL primary
+    MENU LABEL primary kernel
+    LINUX /boot/Image
+    INITRD /boot/initrd
+    APPEND ${cbootargs} root=/dev/mmcblk0p1 rw rootwait
+    OVERLAYS /boot/tegra234-p3767-camera-imx296.dtbo
 ```
 
-Reboot.
+### 5. Connect Camera and Reboot
+
+1. Power off the Jetson
+2. Connect camera to **CAM0** port (J13 connector on carrier board)
+3. Power on and boot
 
 ## Testing
 
-Check I2C detection:
+### Verify I2C Detection
+
 ```bash
+# Camera should appear at address 0x1a on I2C bus 10
 sudo i2cdetect -y -r 10
-# Should show device at 0x1a
 ```
 
-Check driver loaded:
+**Expected output:**
+```
+     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
+00:          -- -- -- -- -- -- -- -- -- -- -- -- --
+10: -- -- -- -- -- -- -- -- -- -- 1a -- -- -- -- --
+...
+```
+
+### Verify Driver Loaded
+
 ```bash
+# Check kernel messages
 dmesg | grep -i imx296
+
+# Check module is loaded
+lsmod | grep imx296
 ```
 
-Attempt capture (currently fails):
-```bash
-gst-launch-1.0 nvarguscamerasrc sensor-id=0 ! \
-    'video/x-raw(memory:NVMM),width=1456,height=1088,framerate=60/1' ! \
-    nvvidconv ! xvimagesink
+**Expected dmesg output:**
 ```
+imx296 10-001a: probing IMX296 at 0x1a
+imx296 10-001a: using clock-frequency from DT: 54000000 Hz
+imx296 10-001a: matched clock params for 54000000 Hz
+imx296 10-001a: IMX296LQ (color) detected (32.4C)
+imx296 10-001a: IMX296 sensor driver loaded
+```
+
+### Check V4L2 Device
+
+```bash
+# List video devices
+v4l2-ctl --list-devices
+
+# Check sensor info
+v4l2-ctl -d /dev/video0 --all
+```
+
+### Attempt Video Capture (Currently Fails)
+
+```bash
+# Using NVIDIA argus (hangs/times out)
+gst-launch-1.0 nvarguscamerasrc sensor-id=0 ! \
+    'video/x-raw(memory:NVMM),width=1456,height=1088,framerate=30/1' ! \
+    nvvidconv ! xvimagesink
+
+# Using v4l2 directly
+v4l2-ctl -d /dev/video0 --set-fmt-video=width=1456,height=1088,pixelformat=RG10 \
+    --stream-mmap --stream-count=10
+
+# Save raw frames
+v4l2-ctl -d /dev/video0 --set-fmt-video=width=1456,height=1088,pixelformat=RG10 \
+    --stream-mmap --stream-to=frame.raw --stream-count=1
+```
+
+### Manual Module Load/Unload (for testing)
+
+```bash
+# Unload
+sudo rmmod imx296
+
+# Load with debug
+sudo insmod imx296.ko
+dmesg | tail -20
+```
+
+## Debugging
+
+### Enable Verbose Kernel Messages
+
+```bash
+# Set kernel log level to debug
+echo 8 | sudo tee /proc/sys/kernel/printk
+
+# Watch live kernel messages
+sudo dmesg -w | grep -E "(imx296|nvcsi|vi|tegra|camera)"
+```
+
+### Check NVCSI/VI Status
+
+```bash
+# NVCSI debug info
+sudo cat /sys/kernel/debug/tegra_nvcsi/status
+
+# VI debug info
+sudo cat /sys/kernel/debug/tegra_vi/status
+
+# Camera topology
+media-ctl -p
+```
+
+### Read Sensor Registers Directly
+
+```bash
+# Read sensor ID register (0x3148) - should return model info
+sudo i2cget -y 10 0x1a 0x3148 w
+
+# Read standby register (0x3000)
+sudo i2cget -y 10 0x1a 0x3000
+```
+
+### Common Issues
+
+| Symptom | Possible Cause | Debug Command |
+|---------|---------------|---------------|
+| No device at 0x1a | Camera not connected / wrong port | `sudo i2cdetect -y -r 10` |
+| Driver not loading | Missing kernel headers | `ls /lib/modules/$(uname -r)/build` |
+| Overlay not applied | extlinux.conf not updated | `cat /proc/device-tree/overlay-name` |
+| Stream timeout | MIPI timing issue | `dmesg \| grep nvcsi` |
 
 ## Files
 
