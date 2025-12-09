@@ -10,39 +10,43 @@ The sensor is detected and the driver loads successfully, but **video capture do
 
 - Driver compiles and loads without errors
 - I2C communication with sensor at address 0x1a works
-- Sensor is properly identified as IMX296LQ (color) with temperature readout
+- Sensor is properly identified as IMX296LL (mono) with temperature readout
 - Device tree overlay applies successfully
 - V4L2 subdevice is registered
+- All sensor registers read back correctly after streaming starts
 
 **Example successful detection (dmesg):**
 ```
-imx296 10-001a: probing IMX296 at 0x1a
-imx296 10-001a: using clock-frequency from DT: 54000000 Hz
-imx296 10-001a: matched clock params for 54000000 Hz
-imx296 10-001a: IMX296LQ (color) detected (32.4C)
-imx296 10-001a: IMX296 sensor driver loaded
+imx296 2-001a: probing IMX296 at 0x1a
+imx296 2-001a: using clock-frequency from DT: 37125000 Hz
+imx296 2-001a: matched clock params for 37125000 Hz
+imx296 2-001a: IMX296LL (mono) detected (39.2C)
+imx296 2-001a: IMX296 sensor driver loaded
 ```
 
 ## What Fails
 
-When attempting to capture video with nvarguscamerasrc or v4l2-ctl, the stream fails to start.
+When attempting to capture video with nvarguscamerasrc or v4l2-ctl, the stream times out:
+
+```
+tegra-camrtc-capture-vi tegra-capture-vi: uncorr_err: request timed out after 2500 ms
+```
 
 **Symptoms:**
 1. `nvarguscamerasrc` hangs or times out
-2. `v4l2-ctl --stream-mmap` produces no frames or errors
-3. NVCSI reports frame start/end but VI may not receive data properly
+2. `v4l2-ctl --stream-mmap` produces timeout errors
+3. No NVCSI trace events captured - MIPI data not arriving at receiver
 
-**Likely causes (needs investigation):**
+**What was tried:**
 
-1. **MIPI CSI-2 timing/clock configuration** - The IMX296 has specific clock requirements (54MHz input, 1-lane MIPI). The INCKSEL and timing registers may not be configured correctly for the Jetson's NVCSI receiver.
+1. **Clock frequencies**: 54MHz (Jetson can't output), 37.125MHz (Jetson outputs 37.09MHz)
+2. **Lane polarity**: 0, 2, 6 - none worked
+3. **CSI port**: port-index 0 and 1, serial_a and serial_b
+4. **MCLK**: With Jetson clock, without (assuming onboard crystal)
 
-2. **Lane polarity/mapping** - The device tree specifies `lane_polarity = "6"` which may be incorrect for the Innomaker camera's physical wiring.
+**Root cause hypothesis:**
 
-3. **Pixel clock mismatch** - The `pix_clk_hz` value (118.8 MHz) is calculated but may not match actual sensor output.
-
-4. **CSI settle time** - `cil_settletime = "0"` may need tuning for reliable data reception.
-
-5. **Missing MIPI initialization** - Some MIPI-related registers (0x40xx range) may need additional configuration for proper HS clock and data lane startup.
+The Innomaker camera likely requires exactly 54MHz external clock, but the Jetson Orin Nano's clock generator cannot output 54MHz (pllp_out0=408MHz, closest divisor gives 51MHz). Using 37.09MHz with matching INCKSEL params doesn't produce valid MIPI output - possibly the IMX296 PLL doesn't lock properly at this frequency despite being documented as supported.
 
 ## Hardware
 
